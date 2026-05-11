@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Clientes n8n</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f4f7f9; padding: 20px; color: #333; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { color: #ff6d5a; text-align: center; }
+        .input-group { margin-bottom: 20px; display: flex; gap: 10px; }
+        input { flex: 1; padding: 12px; border: 2px solid #ddd; border-radius: 6px; font-size: 16px; }
+        button { padding: 12px 20px; background: #ff6d5a; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        button:hover { background: #e55b4a; }
+        .step { margin-top: 25px; border-left: 4px solid #ff6d5a; padding-left: 15px; }
+        h3 { margin-bottom: 10px; color: #444; }
+        pre { background: #2d2d2d; color: #f8f8f2; padding: 15px; border-radius: 6px; overflow-x: auto; position: relative; font-size: 14px; }
+        .copy-btn { position: absolute; top: 5px; right: 5px; background: #555; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 10px; cursor: pointer; }
+        .copy-btn:hover { background: #777; }
+        .highlight { color: #ff6d5a; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🚀 n8n Client Generator</h1>
+    <p>Introduce el nombre del cliente (ej: <strong>carlos</strong>) para generar sus comandos:</p>
+    
+    <div class="input-group">
+        <input type="text" id="clientName" placeholder="Nombre del cliente..." onkeyup="if(event.key === 'Enter') generate()">
+        <button onclick="generate()">Generar Comandos</button>
+    </div>
+
+    <div id="output" style="display:none;">
+        <div class="step">
+            <h3>1. Añadir al archivo Hosts</h3>
+            <pre><code id="cmd-hosts"></code></pre>
+        </div>
+
+        <div class="step">
+            <h3>2. Crear Carpetas y Permisos</h3>
+            <pre><code id="cmd-folders"></code></pre>
+        </div>
+
+        <div class="step">
+            <h3>3. Contenido del docker-compose.yml</h3>
+            <p>Ubicación: <span class="highlight">~/n8n-infra/<span class="name-span"></span>/docker-compose.yml</span></p>
+            <pre><code id="cmd-yaml"></code></pre>
+        </div>
+
+        <div class="step">
+            <h3>4. Bloque para nginx.conf</h3>
+            <pre><code id="cmd-nginx"></code></pre>
+        </div>
+
+        <div class="step">
+            <h3>5. Lanzamiento</h3>
+            <pre><code id="cmd-launch"></code></pre>
+        </div>
+    </div>
+</div>
+
+<script>
+function generate() {
+    const name = document.getElementById('clientName').value.trim().toLowerCase();
+    if (!name) return;
+
+    document.querySelectorAll('.name-span').forEach(el => el.innerText = name);
+    
+    // 1. Hosts
+    document.getElementById('cmd-hosts').innerText = `echo "127.0.0.1 ${name}.local" | sudo tee -a /etc/hosts`;
+
+    // 2. Folders
+    document.getElementById('cmd-folders').innerText = `mkdir -p ~/n8n-infra/${name}/n8n_data && \\
+sudo chown -R 1000:1000 ~/n8n-infra/${name}/n8n_data && \\
+sudo chmod -R 775 ~/n8n-infra/${name}/n8n_data`;
+
+    // 3. YAML
+    document.getElementById('cmd-yaml').innerText = `services:
+  n8n-${name}:
+    image: n8nio/n8n:latest
+    container_name: n8n-${name}
+    restart: always
+    user: "1000:1000"
+    environment:
+      - N8N_HOST=${name}.local
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://${name}.local/
+      - N8N_SECURE_COOKIE=false
+      - N8N_ENCRYPTION_KEY=secret-${name}-2026
+    volumes:
+      - ./n8n_data:/home/node/.n8n
+    networks:
+      - n8n-network
+
+networks:
+  n8n-network:
+    external: true`;
+
+    // 4. Nginx
+    document.getElementById('cmd-nginx').innerText = `server {
+    listen 80;
+    server_name ${name}.local;
+    location / {
+        proxy_pass http://n8n-${name}:5678;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "Upgrade";
+    }
+}`;
+
+    // 5. Launch
+    document.getElementById('cmd-launch').innerText = `cd ~/n8n-infra/${name} && docker compose up -d && docker exec nginx-proxy nginx -s reload`;
+
+    document.getElementById('output').style.display = 'block';
+}
+</script>
+
+</body>
+</html>
